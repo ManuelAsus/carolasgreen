@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>Carolas Green</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#798839">
@@ -129,8 +133,13 @@
         }
 
         @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
         }
 
         .info-box {
@@ -143,6 +152,7 @@
         }
     </style>
 </head>
+
 <body>
     <div class="login-container">
         <div class="login-header">
@@ -173,17 +183,11 @@
 
     </div>
 
+    <script src="../js/auto-update.js" data-sw="./sw.js"
+        data-watch="login.html,dashboard.html,js/admin-dashboard.js"></script>
     <script type="module">
         import { auth } from '../js/firebase-config.js';
         import { signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.0/firebase-auth.js";
-
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js').catch((error) => {
-                    console.warn('Service Worker registration failed:', error);
-                });
-            });
-        }
 
         const loginForm = document.getElementById('loginForm');
         const emailInput = document.getElementById('email');
@@ -194,7 +198,7 @@
 
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
+
             const email = emailInput.value;
             const password = passwordInput.value;
 
@@ -212,7 +216,7 @@
             } catch (error) {
                 loading.style.display = 'none';
                 loginBtn.disabled = false;
-                
+
                 let mensaje = 'Error al iniciar sesión';
                 if (error.code === 'auth/user-not-found') {
                     mensaje = 'Usuario no encontrado';
@@ -221,7 +225,7 @@
                 } else if (error.code === 'auth/invalid-email') {
                     mensaje = 'Email inválido';
                 }
-                
+
                 errorMessage.textContent = mensaje;
                 errorMessage.style.display = 'block';
                 console.error('Error de autenticación:', error);
@@ -235,4 +239,5 @@
         }
     </script>
 </body>
+
 </html>

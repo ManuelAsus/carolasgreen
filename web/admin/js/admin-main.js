@@ -24,24 +24,7 @@ import {
     getDownloadURL
 } from "https://www.gstatic.com/firebasejs/10.14.0/firebase-storage.js";
 
-// Forzar actualización en clientes móviles: unregister service workers
-// (evita que navegadores móviles sigan sirviendo scripts cacheados)
-if ('serviceWorker' in navigator) {
-    try {
-        navigator.serviceWorker.getRegistrations().then(regs => {
-            if (regs.length) {
-                regs.forEach(r => r.unregister());
-                // Recargar una sola vez para forzar descarga de los nuevos scripts
-                if (!sessionStorage.getItem('sw-refreshed')) {
-                    sessionStorage.setItem('sw-refreshed', '1');
-                    window.location.reload();
-                }
-            }
-        }).catch(() => {});
-    } catch (e) {
-        // ignore
-    }
-}
+// La gestión del Service Worker y auto-actualización se realiza mediante ../js/auto-update.js
 
 // ============================================
 // VARIABLES GLOBALES
@@ -73,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function setupMobileMenu() {
     const hamburger = document.getElementById('adminHamburger');
     const sidebar = document.querySelector('.admin-sidebar');
-    
+
     // Mostrar hamburguesa solo en móvil
     function updateHamburgerVisibility() {
         if (window.innerWidth <= 768) {
@@ -85,13 +68,13 @@ function setupMobileMenu() {
             sidebar.classList.remove('show');
         }
     }
-    
+
     // Inicializar visibilidad
     updateHamburgerVisibility();
-    
+
     // Actualizar al cambiar tamaño
     window.addEventListener('resize', updateHamburgerVisibility);
-    
+
     // Toggle sidebar al hacer clic en hamburguesa
     if (hamburger) {
         hamburger.addEventListener('click', (e) => {
@@ -99,7 +82,7 @@ function setupMobileMenu() {
             sidebar.classList.toggle('show');
         });
     }
-    
+
     // Cerrar sidebar al hacer clic en un item del menú
     document.querySelectorAll('.menu-item').forEach(item => {
         item.addEventListener('click', () => {
@@ -108,7 +91,7 @@ function setupMobileMenu() {
             }
         });
     });
-    
+
     // Cerrar sidebar al hacer clic fuera
     document.addEventListener('click', (e) => {
         if (!sidebar.contains(e.target) && !hamburger.contains(e.target)) {

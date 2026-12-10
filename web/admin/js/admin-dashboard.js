@@ -13,9 +13,16 @@ let cajas = [];
 let cajaActualData = null;
 let cajaReporteSeleccionada = null;
 let productoEditando = null;
+let limiteOrdenesTiendaMostradas = 30;
+let limiteCajasMostradas = 20;
+let tipoLimpiezaActual = null;
 let db = null;
 let auth = null;
 let storage = null;
+
+window.puedeAutoActualizar = () => {
+    return ordenTiendaActual.length === 0 && !document.querySelector('.modal.show');
+};
 
 // ============================================
 // UTILIDAD: CONVERTIR ARCHIVO A BASE64
@@ -75,19 +82,19 @@ async function pdfToImage(file) {
         const arrayBuffer = await file.arrayBuffer();
         const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
         const totalPages = pdf.numPages;
-        
+
         const scale = 2;
         const firstPage = await pdf.getPage(1);
         const viewport = firstPage.getViewport({ scale });
-        
+
         const totalCanvas = document.createElement('canvas');
         totalCanvas.width = viewport.width;
         totalCanvas.height = viewport.height * totalPages;
-        
+
         const totalContext = totalCanvas.getContext('2d');
         totalContext.fillStyle = 'white';
         totalContext.fillRect(0, 0, totalCanvas.width, totalCanvas.height);
-        
+
         for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
             const page = await pdf.getPage(pageNum);
             const pageViewport = page.getViewport({ scale });
@@ -102,7 +109,7 @@ async function pdfToImage(file) {
             const yOffset = (pageNum - 1) * pageViewport.height;
             totalContext.drawImage(pageCanvas, 0, yOffset);
         }
-        
+
         return totalCanvas.toDataURL('image/jpeg', 0.85);
     } catch (error) {
         console.error('Error al convertir PDF a imagen:', error);
@@ -122,7 +129,7 @@ async function inicializarFirebase() {
         storage = firebaseModule.storage;
 
         const { onAuthStateChanged, signOut } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-auth.js');
-        
+
         onAuthStateChanged(auth, (user) => {
             if (user) {
                 usuarioActual = user;
@@ -174,18 +181,15 @@ function actualizarPermisosOrdenesTienda() {
     const esAdmin = isAdminUser();
     const btnAbrirCaja = document.getElementById('btnAbrirCaja');
     const btnReporteVentas = document.getElementById('btnReporteVentas');
+    const btnLimpiarOrdenesTienda = document.getElementById('btnLimpiarOrdenesTienda');
+    const btnLimpiarHistorialCajas = document.getElementById('btnLimpiarHistorialCajas');
 
-    if (btnAbrirCaja) {
-        btnAbrirCaja.disabled = !esAdmin;
-        btnAbrirCaja.style.opacity = esAdmin ? '' : '0.6';
-        btnAbrirCaja.style.cursor = esAdmin ? '' : 'not-allowed';
-    }
-
-    if (btnReporteVentas) {
-        btnReporteVentas.disabled = !esAdmin;
-        btnReporteVentas.style.opacity = esAdmin ? '' : '0.6';
-        btnReporteVentas.style.cursor = esAdmin ? '' : 'not-allowed';
-    }
+    [btnAbrirCaja, btnReporteVentas, btnLimpiarOrdenesTienda, btnLimpiarHistorialCajas].forEach(btn => {
+        if (!btn) return;
+        btn.disabled = !esAdmin;
+        btn.style.opacity = esAdmin ? '' : '0.6';
+        btn.style.cursor = esAdmin ? '' : 'not-allowed';
+    });
 }
 
 function cambiarSeccion(seccion) {
@@ -233,7 +237,7 @@ function cambiarSeccion(seccion) {
 async function cargarDatos() {
     try {
         const { collection, getDocs, query, orderBy } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
-        
+
         // Productos
         const productosSnap = await getDocs(collection(db, 'productos'));
         productos = [];
@@ -289,7 +293,7 @@ async function cargarDatos() {
         actualizarBotonCaja();
         mostrarHistorialCajas();
         console.log('Datos cargados correctamente');
-        
+
         iniciarListenerPedidosAdmin();
         iniciarListenerOrdenesTiendaAdmin();
     } catch (error) {
@@ -309,12 +313,12 @@ async function iniciarListenerPedidosAdmin() {
     try {
         console.log('🔄 Iniciando listener de pedidos en tiempo real (ADMIN)...');
         const { collection, query, orderBy, onSnapshot } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
-        
+
         if (unsubscribePedidosAdmin) {
             console.log('🛑 Deteniendo listener anterior');
             unsubscribePedidosAdmin();
         }
-        
+
         const q = query(collection(db, 'pedidos'), orderBy('fecha', 'desc'));
         unsubscribePedidosAdmin = onSnapshot(q, (snapshot) => {
             console.log('🔔 Cambios detectados en pedidos (ADMIN). Actualizando...');
@@ -336,12 +340,12 @@ async function iniciarListenerOrdenesTiendaAdmin() {
     try {
         console.log('🔄 Iniciando listener de órdenes en tienda (ADMIN)...');
         const { collection, query, orderBy, onSnapshot } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
-        
+
         if (unsubscribeOrdenesTiendaAdmin) {
             console.log('🛑 Deteniendo listener anterior de órdenes tienda');
             unsubscribeOrdenesTiendaAdmin();
         }
-        
+
         const q = query(collection(db, 'pedidos_tienda'), orderBy('fecha', 'desc'));
         unsubscribeOrdenesTiendaAdmin = onSnapshot(q, (snapshot) => {
             console.log('🔔 Cambios detectados en órdenes tienda. Actualizando...');
@@ -407,12 +411,12 @@ function actualizarDashboard() {
             </div>
         </div>
     `;
-    
+
     document.getElementById('dashboardStats').innerHTML = statsHTML;
 
     const pedidosRecientes = pedidos.slice(0, 5);
     let recientesHTML = '<h3>Pedidos Recientes</h3>';
-    
+
     if (pedidosRecientes.length === 0) {
         recientesHTML += '<p style="text-align: center; color: #798839;">Sin pedidos aún</p>';
     } else {
@@ -431,7 +435,7 @@ function actualizarDashboard() {
             `;
         });
     }
-    
+
     document.getElementById('dashboardRecent').innerHTML = recientesHTML;
     mostrarProductos();
     mostrarMenus();
@@ -587,6 +591,15 @@ function setupFormularios() {
     if (btnIrArribaDesdeHistorial) {
         btnIrArribaDesdeHistorial.addEventListener('click', () => scrollPageTo('dashboard'));
     }
+
+    // ========== LIMPIEZA DE HISTORIAL (ÓRDENES / CAJAS) ==========
+    document.getElementById('btnLimpiarOrdenesTienda')?.addEventListener('click', () => abrirModalLimpiarHistorial('ordenes'));
+    document.getElementById('btnLimpiarHistorialCajas')?.addEventListener('click', () => abrirModalLimpiarHistorial('cajas'));
+    document.getElementById('limpiarRangoSelect')?.addEventListener('change', actualizarVistaPreviaLimpieza);
+    document.getElementById('limpiarConservarTurnoAbierto')?.addEventListener('change', actualizarVistaPreviaLimpieza);
+    document.getElementById('btnConfirmarLimpiarHistorial')?.addEventListener('click', ejecutarLimpiezaHistorial);
+    document.getElementById('btnCancelarLimpiarHistorial')?.addEventListener('click', cerrarModalLimpiarHistorial);
+    document.getElementById('btnCerrarModalLimpiar')?.addEventListener('click', cerrarModalLimpiarHistorial);
 }
 
 function scrollPageTo(sectionId) {
@@ -984,7 +997,7 @@ function cerrarPreviewTicket() {
     try {
         if (btnOpen) { btnOpen.style.visibility = 'hidden'; btnOpen.disabled = true; }
         if (btnPrint) { btnPrint.style.visibility = 'hidden'; btnPrint.disabled = true; }
-    } catch (e) {}
+    } catch (e) { }
 }
 
 window.cerrarPreviewTicket = cerrarPreviewTicket;
@@ -1039,8 +1052,8 @@ function generarTicketTienda(orden, printWindow = null) {
               </div>
             `).join('')}
                         <hr class="separator">
-                        ${orden.subtotal ? `<div class="item-row"><div>Subtotal</div><div>$${Number(orden.subtotal||0).toFixed(2)}</div></div>` : ''}
-                        ${orden.descuentoAmount ? `<div class="item-row"><div>Descuento (${orden.descuentoPercent || 0}% )</div><div>-$${Number(orden.descuentoAmount||0).toFixed(2)}</div></div>` : ''}
+                        ${orden.subtotal ? `<div class="item-row"><div>Subtotal</div><div>$${Number(orden.subtotal || 0).toFixed(2)}</div></div>` : ''}
+                        ${orden.descuentoAmount ? `<div class="item-row"><div>Descuento (${orden.descuentoPercent || 0}% )</div><div>-$${Number(orden.descuentoAmount || 0).toFixed(2)}</div></div>` : ''}
                         <div class="item-row bold" style="margin-top: 4px;">
                             <div>Total</div>
                             <div>$${Number(orden.total || 0).toFixed(2)}</div>
@@ -1092,7 +1105,7 @@ function generarTicketTienda(orden, printWindow = null) {
                     try {
                         // Save full HTML to sessionStorage and navigate to print page in same tab
                         const KEY = 'carolas_print_ticket';
-                        try { sessionStorage.setItem(KEY, html); } catch(e) { console.warn('sessionStorage set failed', e); }
+                        try { sessionStorage.setItem(KEY, html); } catch (e) { console.warn('sessionStorage set failed', e); }
                         // Navigate in same tab to printable page
                         window.location.href = 'printTicket.html';
                     } catch (err) {
@@ -1135,6 +1148,11 @@ function mostrarOrdenesTienda() {
     actualizarPermisosOrdenesTienda();
     const esAdmin = isAdminUser();
 
+    const contadorEl = document.getElementById('contadorOrdenesTienda');
+    if (contadorEl) {
+        contadorEl.textContent = `(${ordenesTienda.length})`;
+    }
+
     container.innerHTML = '';
 
     if (!ordenesTienda.length) {
@@ -1143,13 +1161,15 @@ function mostrarOrdenesTienda() {
     }
 
     const ESTADOS = [
-        { key: 'pendiente',   label: 'Pendiente' },
+        { key: 'pendiente', label: 'Pendiente' },
         { key: 'preparacion', label: 'En Preparación' },
-        { key: 'listo',       label: 'Listo' },
-        { key: 'completado',  label: 'Completado' }
+        { key: 'listo', label: 'Listo' },
+        { key: 'completado', label: 'Completado' }
     ];
 
-    ordenesTienda.forEach(orden => {
+    const ordenesVisibles = ordenesTienda.slice(0, limiteOrdenesTiendaMostradas);
+
+    ordenesVisibles.forEach(orden => {
         const fechaTicket = new Date(orden.fecha?.toDate?.() || orden.fecha);
         const fechaTexto = isNaN(fechaTicket.getTime()) ? 'Fecha no disponible' : fechaTicket.toLocaleString('es-MX');
         const itemsHtml = orden.items.map(item => `<div class="pedido-item"><span class="pedido-item-nombre">${item.nombre}</span><span class="pedido-item-cantidad">x${item.cantidad}</span><span class="pedido-item-precio">$${(item.precio * item.cantidad).toFixed(2)}</span></div>`).join('');
@@ -1196,6 +1216,22 @@ function mostrarOrdenesTienda() {
             </div>`;
         container.appendChild(card);
     });
+
+    if (ordenesTienda.length > limiteOrdenesTiendaMostradas) {
+        const restantes = ordenesTienda.length - limiteOrdenesTiendaMostradas;
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'text-align:center; margin-top:0.75rem;';
+        const btnMas = document.createElement('button');
+        btnMas.type = 'button';
+        btnMas.className = 'btn-secondary';
+        btnMas.innerHTML = `<i class="fas fa-chevron-down"></i> Ver más órdenes (${restantes} restantes)`;
+        btnMas.addEventListener('click', () => {
+            limiteOrdenesTiendaMostradas += 30;
+            mostrarOrdenesTienda();
+        });
+        wrap.appendChild(btnMas);
+        container.appendChild(wrap);
+    }
 }
 
 function imprimirTicketTienda(ordenId) {
@@ -1231,8 +1267,8 @@ async function mostrarPedidos() {
     let pedidosFiltrados = pedidos;
 
     if (buscar) {
-        pedidosFiltrados = pedidosFiltrados.filter(p => 
-            p.nombre.toLowerCase().includes(buscar) || 
+        pedidosFiltrados = pedidosFiltrados.filter(p =>
+            p.nombre.toLowerCase().includes(buscar) ||
             p.telefono.includes(buscar)
         );
     }
@@ -1361,7 +1397,7 @@ async function cambiarEstadoPedido(pedidoId, nuevoEstado) {
         await cargarDatos();
         mostrarPedidos();
         alert('✅ Estado actualizado');
-        
+
         if (nuevoEstado === 'camino') {
             setTimeout(() => {
                 const compartir = confirm('✅ Pedido en camino!\n\n¿Quieres compartir tu ubicación en tiempo real con el cliente?');
@@ -1472,7 +1508,7 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
     const modal = document.getElementById('mapaAdminModal');
     const mapContainer = document.getElementById('mapAdminContainer');
     const mapaInfo = document.getElementById('mapaAdminInfo');
-    
+
     if (mapaInstanciaAdmin) {
         try {
             mapaInstanciaAdmin.off();
@@ -1482,33 +1518,33 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
             console.warn('Error removiendo mapa anterior:', e);
         }
     }
-    
+
     mapContainer.innerHTML = '';
     modal.classList.add('show');
     mapaInfo.innerHTML = `<p>📍 <strong>Cliente:</strong> ${nombreCliente}</p><p>📮 <strong>Dirección:</strong> ${direccionCliente}</p><p>⏳ Cargando ubicación...</p>`;
-    
+
     setTimeout(() => {
         try {
             const mapa = L.map('mapAdminContainer', {
                 preferCanvas: true
             }).setView([18.4241, -69.9267], 13);
             mapaInstanciaAdmin = mapa;
-            
+
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19,
                 attribution: '© OpenStreetMap contributors'
             }).addTo(mapa);
-            
+
             mapa.invalidateSize(false);
-    
+
             const pedidoData = pedidos.find(p => p.id === pedidoId);
             const repartidorUbicacion = pedidoData?.repartidorUbicacion || null;
-            
+
             if (lat !== null && lng !== null) {
                 console.log('Usando coordenadas directas:', lat, lng);
-                
+
                 const group = new L.FeatureGroup();
-                
+
                 const markerCliente = L.marker([lat, lng], {
                     icon: L.icon({
                         iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
@@ -1519,22 +1555,22 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                         shadowSize: [41, 41]
                     })
                 }).bindPopup(`<strong>${nombreCliente}</strong><br>${direccionCliente}`);
-                
+
                 group.addLayer(markerCliente);
                 markerCliente.addTo(mapa);
-                
+
                 let infoText = `
                     <p>📍 <strong>Cliente:</strong> ${nombreCliente}</p>
                     <p>📮 <strong>Dirección:</strong> ${direccionCliente}</p>
                     <p>📍 <strong>Coordenadas GPS:</strong> ${lat.toFixed(4)}, ${lng.toFixed(4)}</p>
                     <p style="font-size: 0.9rem; color: #666; margin-top: 0.5rem;">📍 Ubicación del cliente (en tiempo real)</p>
                 `;
-                
+
                 if (repartidorUbicacion && repartidorUbicacion.lat && repartidorUbicacion.lng) {
                     console.log('Ubicación del repartidor:', repartidorUbicacion);
                     const repLat = repartidorUbicacion.lat;
                     const repLng = repartidorUbicacion.lng;
-                    
+
                     const markerRepartidor = L.marker([repLat, repLng], {
                         icon: L.icon({
                             iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
@@ -1545,31 +1581,31 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                             shadowSize: [41, 41]
                         })
                     }).bindPopup(`<strong>🚗 Repartidor</strong><br>En camino`);
-                    
+
                     group.addLayer(markerRepartidor);
                     markerRepartidor.addTo(mapa);
-                    
+
                     const polyline = L.polyline([[lat, lng], [repLat, repLng]], {
                         color: '#0066ff',
                         weight: 3,
                         opacity: 0.7,
                         dashArray: '5, 5'
                     }).addTo(mapa);
-                    
+
                     group.addLayer(polyline);
-                    
+
                     const R = 6371;
                     const dLat = (repLat - lat) * Math.PI / 180;
                     const dLng = (repLng - lng) * Math.PI / 180;
-                    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-                              Math.cos(lat * Math.PI / 180) * Math.cos(repLat * Math.PI / 180) *
-                              Math.sin(dLng/2) * Math.sin(dLng/2);
-                    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                        Math.cos(lat * Math.PI / 180) * Math.cos(repLat * Math.PI / 180) *
+                        Math.sin(dLng / 2) * Math.sin(dLng / 2);
+                    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
                     const distancia = (R * c).toFixed(2);
-                    
-                    const timestamp = repartidorUbicacion.timestamp ? 
+
+                    const timestamp = repartidorUbicacion.timestamp ?
                         new Date(repartidorUbicacion.timestamp).toLocaleString() : 'Sin actualizar';
-                    
+
                     infoText += `
                         <hr style="margin: 0.5rem 0;">
                         <p>🚗 <strong>Repartidor:</strong> En camino</p>
@@ -1578,9 +1614,9 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                         <p style="font-size: 0.85rem; color: #666;">⏰ Actualizado: ${timestamp}</p>
                         <p style="font-size: 0.9rem; color: #666; margin-top: 0.5rem;">🟢 Ubicación del repartidor (en tiempo real)</p>
                     `;
-                    
+
                     try {
-                        mapa.fitBounds(group.getBounds().pad(0.15), {maxZoom: 15, animate: true});
+                        mapa.fitBounds(group.getBounds().pad(0.15), { maxZoom: 15, animate: true });
                     } catch (e) {
                         console.warn('Error en fitBounds:', e);
                         mapa.setView([lat, lng], 13);
@@ -1588,22 +1624,22 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                 } else {
                     mapa.setView([lat, lng], 15);
                 }
-                
+
                 mapaInfo.innerHTML = infoText;
             } else {
                 console.log('⚠️ Sin coordenadas GPS - mostrando ubicación por defecto');
                 const destLat = 18.4241;
                 const destLng = -69.9267;
-                const data = [{lat: destLat, lon: destLng}];
-                
+                const data = [{ lat: destLat, lon: destLng }];
+
                 Promise.resolve(data)
                     .then(data => {
                         if (data.length > 0) {
                             const destLatResult = parseFloat(data[0].lat);
                             const destLngResult = parseFloat(data[0].lon);
-                            
+
                             const group = new L.FeatureGroup();
-                            
+
                             const markerCliente = L.marker([destLatResult, destLngResult], {
                                 icon: L.icon({
                                     iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
@@ -1614,22 +1650,22 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                                     shadowSize: [41, 41]
                                 })
                             }).bindPopup(`<strong>${nombreCliente}</strong><br>${direccionCliente}`);
-                            
+
                             group.addLayer(markerCliente);
                             markerCliente.addTo(mapa);
-                            
+
                             let infoText = `
                                 <p>📍 <strong>Cliente:</strong> ${nombreCliente}</p>
                                 <p>📮 <strong>Dirección registrada:</strong> ${direccionCliente}</p>
                                 <p>📌 <strong>Coordenadas:</strong> ${destLat.toFixed(4)}, ${destLng.toFixed(4)}</p>
                                 <p style="font-size: 0.9rem; color: #f39c12; margin-top: 0.5rem;">⚠️ Sin GPS del cliente - mostrando ubicación por defecto</p>
                             `;
-                            
+
                             if (repartidorUbicacion && repartidorUbicacion.lat && repartidorUbicacion.lng) {
                                 console.log('🚗 Ubicación del repartidor:', repartidorUbicacion);
                                 const repLat = repartidorUbicacion.lat;
                                 const repLng = repartidorUbicacion.lng;
-                                
+
                                 const markerRepartidor = L.marker([repLat, repLng], {
                                     icon: L.icon({
                                         iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
@@ -1640,31 +1676,31 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                                         shadowSize: [41, 41]
                                     })
                                 }).bindPopup(`<strong>🚗 Repartidor</strong><br>En camino`);
-                                
+
                                 group.addLayer(markerRepartidor);
                                 markerRepartidor.addTo(mapa);
-                                
+
                                 const polyline = L.polyline([[destLatResult, destLngResult], [repLat, repLng]], {
                                     color: '#0066ff',
                                     weight: 3,
                                     opacity: 0.7,
                                     dashArray: '5, 5'
                                 }).addTo(mapa);
-                                
+
                                 group.addLayer(polyline);
-                                
+
                                 const R = 6371;
                                 const dLat = (repLat - destLatResult) * Math.PI / 180;
                                 const dLng = (repLng - destLngResult) * Math.PI / 180;
-                                const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-                                          Math.cos(destLatResult * Math.PI / 180) * Math.cos(repLat * Math.PI / 180) *
-                                          Math.sin(dLng/2) * Math.sin(dLng/2);
-                                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                                    Math.cos(destLatResult * Math.PI / 180) * Math.cos(repLat * Math.PI / 180) *
+                                    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+                                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
                                 const distancia = (R * c).toFixed(2);
-                                
-                                const timestamp = repartidorUbicacion.timestamp ? 
+
+                                const timestamp = repartidorUbicacion.timestamp ?
                                     new Date(repartidorUbicacion.timestamp).toLocaleString() : 'Sin actualizar';
-                                
+
                                 infoText += `
                                     <hr style="margin: 0.5rem 0;">
                                     <p>🚗 <strong>Repartidor:</strong> En camino</p>
@@ -1673,9 +1709,9 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                                     <p style="font-size: 0.85rem; color: #666;">⏰ Actualizado: ${timestamp}</p>
                                     <p style="font-size: 0.9rem; color: #666; margin-top: 0.5rem;">🟢 Ubicación del repartidor (en tiempo real)</p>
                                 `;
-                                
+
                                 try {
-                                    mapa.fitBounds(group.getBounds().pad(0.15), {maxZoom: 15, animate: true});
+                                    mapa.fitBounds(group.getBounds().pad(0.15), { maxZoom: 15, animate: true });
                                 } catch (e) {
                                     console.warn('Error en fitBounds:', e);
                                     mapa.setView([destLatResult, destLngResult], 13);
@@ -1683,7 +1719,7 @@ function mostrarMapaAdmin(pedidoId, direccionCliente, nombreCliente, lat = null,
                             } else {
                                 mapa.setView([destLatResult, destLngResult], 15);
                             }
-                            
+
                             mapaInfo.innerHTML = infoText;
                         } else {
                             mapaInfo.innerHTML = `
@@ -1824,13 +1860,13 @@ async function guardarMenu(e) {
 async function mostrarMenus() {
     const container = document.getElementById('listaMenus');
     if (!container) return;
-    
+
     container.innerHTML = '';
 
     menus.forEach(menu => {
         const div = document.createElement('div');
         div.className = 'menu-admin-card';
-        
+
         const imagenMenu = getStoredAsset(menu, 'imagen');
         let contenido = '<div class="menu-admin-info">';
         if (imagenMenu) {
@@ -1856,7 +1892,7 @@ async function eliminarMenu(menuId) {
 
     try {
         const { deleteDoc, doc } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
-        
+
         await deleteDoc(doc(db, 'menus', menuId));
         await cargarDatos();
         mostrarMenus();
@@ -1906,7 +1942,7 @@ async function guardarImagenGaleria(e) {
 async function mostrarGaleria() {
     const container = document.getElementById('listaGaleria');
     if (!container) return;
-    
+
     container.innerHTML = '';
 
     galeria.forEach(imagen => {
@@ -2780,6 +2816,11 @@ function mostrarHistorialCajas() {
     const container = document.getElementById('historialCajas');
     if (!container) return;
 
+    const contadorEl = document.getElementById('contadorHistorialCajas');
+    if (contadorEl) {
+        contadorEl.textContent = `(${cajas.length})`;
+    }
+
     container.innerHTML = '';
 
     if (!cajas.length) {
@@ -2787,7 +2828,9 @@ function mostrarHistorialCajas() {
         return;
     }
 
-    cajas.forEach(caja => {
+    const cajasVisibles = cajas.slice(0, limiteCajasMostradas);
+
+    cajasVisibles.forEach(caja => {
         const esAbierta = caja.estado === 'abierta';
         const card = document.createElement('div');
         card.className = `caja-card ${esAbierta ? 'caja-abierta' : 'caja-cerrada'}`;
@@ -2826,6 +2869,229 @@ function mostrarHistorialCajas() {
         `;
         container.appendChild(card);
     });
+
+    if (cajas.length > limiteCajasMostradas) {
+        const restantes = cajas.length - limiteCajasMostradas;
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'text-align:center; margin-top:0.75rem;';
+        const btnMas = document.createElement('button');
+        btnMas.type = 'button';
+        btnMas.className = 'btn-secondary';
+        btnMas.innerHTML = `<i class="fas fa-chevron-down"></i> Ver más cajas (${restantes} restantes)`;
+        btnMas.addEventListener('click', () => {
+            limiteCajasMostradas += 20;
+            mostrarHistorialCajas();
+        });
+        wrap.appendChild(btnMas);
+        container.appendChild(wrap);
+    }
+}
+
+// ============================================
+// LIMPIEZA DE HISTORIAL (ÓRDENES EN TIENDA / CAJAS)
+// ============================================
+
+function obtenerFechaRegistro(valor) {
+    if (!valor) return null;
+    const d = new Date(valor?.toDate?.() || valor);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function obtenerFechaLimiteLimpieza(rango) {
+    const limite = new Date();
+    limite.setHours(0, 0, 0, 0);
+    if (rango === 'anteriores_hoy') {
+        return limite;
+    }
+    if (rango === 'mas_7_dias') {
+        limite.setDate(limite.getDate() - 7);
+        return limite;
+    }
+    if (rango === 'mas_30_dias') {
+        limite.setDate(limite.getDate() - 30);
+        return limite;
+    }
+    return null;
+}
+
+function obtenerRegistrosAEliminar(tipo, rango, conservarTurnoAbierto) {
+    const fechaLimite = obtenerFechaLimiteLimpieza(rango);
+
+    if (tipo === 'ordenes') {
+        const fechaAperturaCaja = (conservarTurnoAbierto && cajaActualData)
+            ? obtenerFechaRegistro(cajaActualData.fechaApertura)
+            : null;
+
+        return ordenesTienda.filter((orden) => {
+            const fechaOrden = obtenerFechaRegistro(orden.fecha);
+            if (fechaAperturaCaja && fechaOrden && fechaOrden >= fechaAperturaCaja) {
+                return false;
+            }
+            if (rango === 'todos') {
+                return true;
+            }
+            if (!fechaOrden) {
+                return true;
+            }
+            return fechaOrden < fechaLimite;
+        });
+    }
+
+    if (tipo === 'cajas') {
+        return cajas.filter((caja) => {
+            if (caja.estado === 'abierta') {
+                return false;
+            }
+            if (rango === 'todos') {
+                return true;
+            }
+            const fechaCaja = obtenerFechaRegistro(caja.fechaCierre || caja.fechaApertura);
+            if (!fechaCaja) {
+                return true;
+            }
+            return fechaCaja < fechaLimite;
+        });
+    }
+
+    return [];
+}
+
+function abrirModalLimpiarHistorial(tipo) {
+    if (!isAdminUser()) {
+        alert('Solo el administrador principal puede limpiar el historial.');
+        return;
+    }
+
+    const totalLista = tipo === 'ordenes' ? ordenesTienda.length : cajas.filter(c => c.estado !== 'abierta').length;
+    if (totalLista === 0) {
+        alert(tipo === 'ordenes'
+            ? 'No hay órdenes en tienda para limpiar.'
+            : 'No hay cajas cerradas en el historial para limpiar.');
+        return;
+    }
+
+    tipoLimpiezaActual = tipo;
+
+    const titulo = document.getElementById('limpiarModalTitulo');
+    const descripcion = document.getElementById('limpiarModalDescripcion');
+    const rangoSelect = document.getElementById('limpiarRangoSelect');
+    const turnoContainer = document.getElementById('limpiarTurnoAbiertoContainer');
+    const turnoCheckbox = document.getElementById('limpiarConservarTurnoAbierto');
+    const notaCajaAbierta = document.getElementById('limpiarNotaCajaAbierta');
+
+    if (tipo === 'ordenes') {
+        titulo.innerHTML = '<i class="fas fa-broom"></i> Limpiar órdenes en tienda';
+        descripcion.textContent = `Actualmente hay ${ordenesTienda.length} orden(es) guardada(s). Eliminar registros antiguos mejora la velocidad del sistema.`;
+        turnoContainer.style.display = cajaActualData ? 'block' : 'none';
+        turnoCheckbox.checked = true;
+        notaCajaAbierta.style.display = 'none';
+    } else {
+        titulo.innerHTML = '<i class="fas fa-broom"></i> Limpiar historial de cajas';
+        descripcion.textContent = `Actualmente hay ${totalLista} caja(s) cerrada(s) en el historial. Eliminar registros antiguos mejora la velocidad del sistema.`;
+        turnoContainer.style.display = 'none';
+        notaCajaAbierta.style.display = cajaActualData ? 'block' : 'none';
+    }
+
+    rangoSelect.value = 'anteriores_hoy';
+    actualizarVistaPreviaLimpieza();
+    document.getElementById('modalLimpiarHistorial').classList.add('show');
+}
+
+function cerrarModalLimpiarHistorial() {
+    document.getElementById('modalLimpiarHistorial')?.classList.remove('show');
+    tipoLimpiezaActual = null;
+}
+
+function actualizarVistaPreviaLimpieza() {
+    if (!tipoLimpiezaActual) return;
+
+    const rango = document.getElementById('limpiarRangoSelect').value;
+    const conservarTurnoAbierto = document.getElementById('limpiarConservarTurnoAbierto')?.checked ?? true;
+    const aEliminar = obtenerRegistrosAEliminar(tipoLimpiezaActual, rango, conservarTurnoAbierto);
+
+    const totalActual = tipoLimpiezaActual === 'ordenes' ? ordenesTienda.length : cajas.length;
+    const restantes = totalActual - aEliminar.length;
+    const etiqueta = tipoLimpiezaActual === 'ordenes' ? 'orden(es)' : 'caja(s)';
+
+    const resumen = document.getElementById('limpiarModalResumen');
+    const btnConfirmar = document.getElementById('btnConfirmarLimpiarHistorial');
+
+    if (aEliminar.length === 0) {
+        resumen.style.background = '#f8f9fa';
+        resumen.style.borderColor = '#dee2e6';
+        resumen.style.color = '#495057';
+        resumen.innerHTML = `No hay ${etiqueta} que coincidan con el filtro seleccionado. Selecciona otro rango si deseas limpiar más registros.`;
+        btnConfirmar.disabled = true;
+        btnConfirmar.innerHTML = '<i class="fas fa-trash-alt"></i> Eliminar (0)';
+    } else {
+        resumen.style.background = '#fff5f5';
+        resumen.style.borderColor = '#f5c2c7';
+        resumen.style.color = '#842029';
+        resumen.innerHTML = `<strong>Se eliminarán ${aEliminar.length} ${etiqueta}</strong> permanentemente de la base de datos. Quedarán <strong>${restantes}</strong> ${etiqueta}.`;
+        btnConfirmar.disabled = false;
+        btnConfirmar.innerHTML = `<i class="fas fa-trash-alt"></i> Eliminar ${aEliminar.length}`;
+    }
+}
+
+async function ejecutarLimpiezaHistorial() {
+    if (!tipoLimpiezaActual || !isAdminUser()) return;
+
+    const rango = document.getElementById('limpiarRangoSelect').value;
+    const conservarTurnoAbierto = document.getElementById('limpiarConservarTurnoAbierto')?.checked ?? true;
+    const aEliminar = obtenerRegistrosAEliminar(tipoLimpiezaActual, rango, conservarTurnoAbierto);
+
+    if (!aEliminar.length) return;
+
+    const etiqueta = tipoLimpiezaActual === 'ordenes' ? 'órdenes en tienda' : 'cajas del historial';
+    if (!confirm(`¿Seguro que deseas eliminar ${aEliminar.length} ${etiqueta}? Esta acción no se puede deshacer.`)) {
+        return;
+    }
+
+    const btnConfirmar = document.getElementById('btnConfirmarLimpiarHistorial');
+    const btnCancelar = document.getElementById('btnCancelarLimpiarHistorial');
+    btnConfirmar.disabled = true;
+    btnCancelar.disabled = true;
+    btnConfirmar.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Eliminando (0/${aEliminar.length})...`;
+
+    try {
+        const { writeBatch, doc } = await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
+        const coleccion = tipoLimpiezaActual === 'ordenes' ? 'pedidos_tienda' : 'cajas';
+
+        for (let i = 0; i < aEliminar.length; i += 400) {
+            const chunk = aEliminar.slice(i, i + 400);
+            const batch = writeBatch(db);
+            chunk.forEach((item) => {
+                batch.delete(doc(db, coleccion, item.id));
+            });
+            await batch.commit();
+            btnConfirmar.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Eliminando (${Math.min(i + chunk.length, aEliminar.length)}/${aEliminar.length})...`;
+        }
+
+        const idsEliminados = new Set(aEliminar.map((item) => item.id));
+        const cantidadEliminada = aEliminar.length;
+        const tipoFinal = tipoLimpiezaActual;
+
+        if (tipoFinal === 'ordenes') {
+            ordenesTienda = ordenesTienda.filter((o) => !idsEliminados.has(o.id));
+            limiteOrdenesTiendaMostradas = 30;
+            mostrarOrdenesTienda();
+        } else {
+            cajas = cajas.filter((c) => !idsEliminados.has(c.id));
+            await cargarDatosCajas();
+            limiteCajasMostradas = 20;
+            mostrarHistorialCajas();
+        }
+
+        actualizarReportesTrasCambioPago();
+        cerrarModalLimpiarHistorial();
+        alert(`✅ Se eliminaron ${cantidadEliminada} registro(s) correctamente.`);
+    } catch (error) {
+        console.error('Error limpiando historial:', error);
+        alert('❌ No se pudo completar la limpieza: ' + error.message);
+        actualizarVistaPreviaLimpieza();
+    } finally {
+        btnCancelar.disabled = false;
+    }
 }
 
 async function mostrarHistorialCaja() {
